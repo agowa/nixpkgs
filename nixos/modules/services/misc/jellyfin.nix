@@ -457,6 +457,8 @@ in
           )
         );
 
+        # MemoryDenyWriteExecute= stays off: Jellyfin is .NET, and its JIT needs memory that is
+        # writable first and executable afterwards, so the server dies during startup with it on.
         # This is mostly follows: https://github.com/jellyfin/jellyfin/blob/master/fedora/jellyfin.service
         # Upstream also disable some hardenings when running in LXC, we do the same with the isContainer option
         serviceConfig = {
@@ -515,6 +517,15 @@ in
           # /home does not need `ProtectHome = "read-only";`, it is readable either way - the option
           # only decides whether the directory is visible at all.
           ProtectHome = mkDefault true;
+
+          # Nothing outside the store may become a running program. This is a mount-level noexec, so
+          # it covers execve() as well as an executable mapping of a file - dlopen() included: a file
+          # that reached one of the writable directories (a transcoding segment, a downloaded subtitle,
+          # anything a plugin wrote) cannot be run from there. Managed plugin assemblies are mapped
+          # without execute permission and load anyway; a plugin that ships native libraries needs its
+          # directory re-exempted: `ExecPaths = [ "/nix/store" "/var/lib/jellyfin/plugins" ];`
+          NoExecPaths = [ "/" ];
+          ExecPaths = [ "/nix/store" ];
 
           SystemCallFilter = [
             "@system-service"
