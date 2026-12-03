@@ -510,6 +510,12 @@ in
           PrivateUsers = true;
           RemoveIPC = true;
 
+          # Home directories hold nothing Jellyfin needs, and leaving them visible hands every local
+          # user's files to a server that pulls metadata from the internet. A media library below
+          # /home does not need `ProtectHome = "read-only";`, it is readable either way - the option
+          # only decides whether the directory is visible at all.
+          ProtectHome = mkDefault true;
+
           SystemCallFilter = [
             "@system-service"
             "~@privileged"
