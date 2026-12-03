@@ -504,10 +504,16 @@ in
           ReadWritePaths = unique (writablePaths ++ cfg.extraReadWritePaths);
           LockPersonality = true;
           PrivateTmp = !config.boot.isContainer;
-          # needed for hardware acceleration
-          # PrivateDevices defaults to false for backwards compatibility - users may have
-          # hardware acceleration set up outside of NixOS configuration
-          PrivateDevices = mkDefault false;
+          # Device access. PrivateDevices= hands the service a fresh /dev/ with only the API pseudo
+          # devices in it, and the nodes named in DeviceAllow= are *not* carried into that one - so it
+          # is used exactly while Jellyfin needs no hardware device. Once
+          # services.jellyfin.hardwareAcceleration.device is set, the host's /dev/ stays mounted and
+          # DevicePolicy=closed + DeviceAllow= below leave precisely that node usable. Without an
+          # explicit policy a unit whose DeviceAllow= list happens to be empty keeps access to every
+          # device node on the machine. Containers keep the host's /dev/ because that is where a
+          # passed-through GPU shows up.
+          PrivateDevices = mkDefault (!config.boot.isContainer && cfg.hardwareAcceleration.device == null);
+          DevicePolicy = "closed";
           DeviceAllow = mkIf cfg.hardwareAcceleration.enable [ "${cfg.hardwareAcceleration.device} rw" ];
           PrivateUsers = true;
           RemoveIPC = true;
