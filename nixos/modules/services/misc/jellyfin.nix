@@ -21,17 +21,27 @@ let
     concatMapStringsSep
     escapeShellArg
     literalExpression
+    unique
     ;
   inherit (lib.types)
     bool
     enum
     ints
+    listOf
     nullOr
     path
     str
     submodule
     ;
   cfg = config.services.jellyfin;
+  # The directories Jellyfin writes into, all of them passed on the command line. Everything else
+  # stays read-only for the service, so a new writable location has to be added here on purpose.
+  writablePaths = [
+    cfg.dataDir
+    cfg.configDir
+    cfg.cacheDir
+    cfg.logDir
+  ];
   filteredDecodingCodecs = builtins.filter (
     c:
     c != "hevc10bit"
@@ -142,6 +152,23 @@ in
         description = ''
           Directory where the Jellyfin logs will be stored,
           passed with `--logdir` see [#log-directory](https://jellyfin.org/docs/general/administration/configuration/#log-directory)
+        '';
+      };
+
+      extraReadWritePaths = mkOption {
+        type = listOf str;
+        default = [ ];
+        example = [ "/srv/media" ];
+        description = ''
+          Additional absolute paths Jellyfin may write to, on top of
+          {option}`services.jellyfin.dataDir`, {option}`services.jellyfin.configDir`,
+          {option}`services.jellyfin.cacheDir` and {option}`services.jellyfin.logDir`.
+
+          The service runs with `ProtectSystem=strict`, so the rest of the host is read-only for it.
+          Media libraries do not need to be listed here, they stay readable; what does are setups that
+          write next to the media, most often Jellyfin's *Save information into media directories*
+          metadata options. The paths have to exist, so create them with
+          {option}`systemd.tmpfiles.settings` if they are not there yet.
         '';
       };
 
@@ -468,7 +495,11 @@ in
           ProtectKernelModules = !config.boot.isContainer;
           ProtectKernelTunables = !config.boot.isContainer;
           ProtectProc = "invisible";
-          ProtectSystem = true;
+          # Jellyfin writes into its own four directories and nowhere else, so the rest of the host -
+          # including everything every other service owns - is read-only for it. Media libraries keep
+          # their read access; see `extraReadWritePaths` for the setups that write next to them.
+          ProtectSystem = "strict";
+          ReadWritePaths = unique (writablePaths ++ cfg.extraReadWritePaths);
           LockPersonality = true;
           PrivateTmp = !config.boot.isContainer;
           # needed for hardware acceleration
