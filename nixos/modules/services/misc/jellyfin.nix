@@ -26,6 +26,7 @@ let
     bool
     enum
     ints
+    listOf
     nullOr
     path
     str
@@ -145,6 +146,22 @@ in
         '';
       };
 
+      extraReadWritePaths = mkOption {
+        type = listOf str;
+        default = [ ];
+        example = [ "/srv/media" ];
+        description = ''
+          Additional absolute paths Jellyfin may write to, on top of its
+          {option}`services.jellyfin.dataDir`, {option}`services.jellyfin.configDir`,
+          {option}`services.jellyfin.cacheDir` and {option}`services.jellyfin.logDir`: the service runs
+          with `ProtectSystem=strict`, so everything else is read-only for it.
+
+          Media libraries do not need to be listed - they stay readable. Only setups that write next to
+          the media have to be, most often Jellyfin's *Save information into media directories* metadata
+          options. The paths have to exist already, e.g. through {option}`systemd.tmpfiles.settings`.
+        '';
+      };
+
       openFirewall = mkOption {
         type = bool;
         default = false;
@@ -166,6 +183,12 @@ in
             Path to the hardware acceleration device that Jellyfin should use.
             For obscure configurations, additional devices can be added via
             {option}`systemd.services.jellyfin.serviceConfig.DeviceAllow`.
+
+            While this is set, the service keeps the host's `/dev` and `DevicePolicy=closed` restricts it
+            to exactly this node; otherwise it gets a private `/dev` (`PrivateDevices=`) that holds only
+            the API pseudo devices. An additional device therefore also needs an entry in
+            {option}`systemd.services.jellyfin.serviceConfig.BindReadOnlyPaths`, because `DeviceAllow=`
+            alone does not make the node appear inside that one.
           '';
         };
 
@@ -432,6 +455,8 @@ in
 
         # This is mostly follows: https://github.com/jellyfin/jellyfin/blob/master/fedora/jellyfin.service
         # Upstream also disable some hardenings when running in LXC, we do the same with the isContainer option
+        # MemoryDenyWriteExecute= stays off: the .NET JIT needs memory that is writable first and
+        # executable afterwards, so the server does not start with it enabled.
         serviceConfig = {
           Type = "simple";
           User = cfg.user;
@@ -463,21 +488,40 @@ in
           ProcSubset = "pid";
           ProtectControlGroups = !config.boot.isContainer;
           ProtectClock = true;
+          # No path Jellyfin needs is below /home; media stored there has to ask for
+          # `ProtectHome = "read-only";` instead, because true mounts the directory empty.
+          ProtectHome = mkDefault true;
           ProtectHostname = true;
           ProtectKernelLogs = !config.boot.isContainer;
           ProtectKernelModules = !config.boot.isContainer;
           ProtectKernelTunables = !config.boot.isContainer;
           ProtectProc = "invisible";
-          ProtectSystem = true;
+          # Everything but Jellyfin's own directories - other services' state included - is read-only.
+          ProtectSystem = "strict";
+          ReadWritePaths = [
+            cfg.dataDir
+            cfg.configDir
+            cfg.cacheDir
+            cfg.logDir
+          ]
+          ++ cfg.extraReadWritePaths;
           LockPersonality = true;
           PrivateTmp = !config.boot.isContainer;
-          # needed for hardware acceleration
-          # PrivateDevices defaults to false for backwards compatibility - users may have
-          # hardware acceleration set up outside of NixOS configuration
-          PrivateDevices = mkDefault false;
+          # PrivateDevices= builds a fresh /dev that lacks the nodes named in DeviceAllow=, so it is used
+          # only while Jellyfin needs no hardware device: with one the host's /dev stays mounted and
+          # DevicePolicy=closed limits it to precisely that node (the default `auto` closes nothing while
+          # the DeviceAllow= list is empty). Containers keep the host's /dev, where a GPU shows up.
+          PrivateDevices = mkDefault (!config.boot.isContainer && cfg.hardwareAcceleration.device == null);
+          DevicePolicy = "closed";
           DeviceAllow = mkIf cfg.hardwareAcceleration.enable [ "${cfg.hardwareAcceleration.device} rw" ];
           PrivateUsers = true;
           RemoveIPC = true;
+          # Mount-level noexec outside the store: what reaches the writable directories - transcoding
+          # segments, downloaded subtitles, plugins - can be neither execve()d nor dlopen()ed. Managed
+          # plugin assemblies are mapped without execute permission; a plugin with native libraries needs
+          # its own ExecPaths= entry.
+          NoExecPaths = [ "/" ];
+          ExecPaths = [ "/nix/store" ];
 
           SystemCallFilter = [
             "@system-service"
