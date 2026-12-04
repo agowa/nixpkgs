@@ -191,8 +191,14 @@ in
           example = "/dev/dri/renderD128";
           description = ''
             Path to the hardware acceleration device that Jellyfin should use.
-            For obscure configurations, additional devices can be added via
-            {option}`systemd.services.jellyfin.serviceConfig.DeviceAllow`.
+
+            While this is set, the service keeps the host's {file}`/dev/` and `DevicePolicy=closed`
+            restricts it to exactly this node. Without it the service gets a private
+            {file}`/dev/` with only the API pseudo devices (`PrivateDevices=`), which is why
+            additional devices need both an entry in
+            {option}`systemd.services.jellyfin.serviceConfig.DeviceAllow` - for the device ACL - and
+            one in {option}`systemd.services.jellyfin.serviceConfig.BindReadOnlyPaths` - so that the
+            node exists inside the private {file}`/dev/` at all.
           '';
         };
 
