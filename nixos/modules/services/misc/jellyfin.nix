@@ -525,9 +525,9 @@ in
           RemoveIPC = true;
 
           # Home directories hold nothing Jellyfin needs, and leaving them visible hands every local
-          # user's files to a server that pulls metadata from the internet. A media library below
-          # /home does not need `ProtectHome = "read-only";`, it is readable either way - the option
-          # only decides whether the directory is visible at all.
+          # user's files to a server that pulls metadata from the internet. A library that really does
+          # live below /home has to ask for `ProtectHome = "read-only";` instead: with true the
+          # directory is not merely unwritable, it is empty inside the namespace.
           ProtectHome = mkDefault true;
 
           # Nothing outside the store may become a running program. This is a mount-level noexec, so
